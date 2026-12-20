@@ -68,6 +68,77 @@ devops-shop/
 The repository structure is implemented progressively
 throughout the project lifecycle.
 
+## Local Development
+
+### Prerequisites
+
+- Git
+- Python 3.14
+- Python venv module
+- Pip
+
+Linux or WSL2 is the reference development environment.
+
+### Create the virtual environment
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+### Install dependencies
+
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
+### Configure the environment
+
+Create a local `.env` file based on `.env.example`.
+
+Generate a local secret key using the following command:
+
+```bash
+(umask 077; python -c 'import secrets; from pathlib import Path; Path(".env").open("x").write(f"APP_ENV=development\nSECRET_KEY={secrets.token_hex(32)}\nDATABASE_URL=\n")')
+```
+
+The `.env` file must never be committed to Git.
+
+The database URL can remain empty at this stage.
+
+### Start the development server
+
+```bash
+FLASK_SKIP_DOTENV=1 APP_ENV=development python -m flask --app app run --debug
+```
+
+Access the application at:
+
+http://localhost:5000
+
+### Run automated tests
+
+```bash
+python -m pytest -v
+```
+
+### Production server validation
+
+Gunicorn is the selected WSGI server for production deployments.
+
+The following command starts a local validation instance
+using a temporary secret key:
+
+```bash
+APP_ENV=production \
+SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')" \
+gunicorn --bind 127.0.0.1:8000 --workers 2 --access-logfile - wsgi:app
+```
+
+Access the application at:
+
+http://localhost:8000
+
 ## Development Workflow
 
 The project follows GitHub Flow:
@@ -90,10 +161,20 @@ See [SECURITY.md](SECURITY.md) for security guidelines.
 
 ## Project Status
 
-**Initial development — Work in progress**
+**Initial application foundation — Work in progress**
 
-The application, infrastructure and CI/CD pipelines
-are currently under development.
+Implemented components:
 
-Installation, deployment and operational instructions
-will be added as the corresponding components become available.
+- Modular Flask architecture
+- Application Factory
+- Initial Blueprint
+- Environment-specific configuration
+- Externalized secret management
+- SQLAlchemy and Flask-Migrate preparation
+- Initial HTML templates and CSS
+- Gunicorn WSGI entry point
+- Initial automated tests
+
+Database connectivity, business features, containerization,
+CI/CD pipelines and cloud infrastructure will be implemented
+progressively.
