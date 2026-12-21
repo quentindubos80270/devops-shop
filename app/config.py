@@ -12,7 +12,7 @@ class BaseConfig:
 class DevelopmentConfig(BaseConfig):
     """Local development configuration."""
 
-    DEBUG = False
+    DEBUG = True
 
 
 class TestingConfig(BaseConfig):
