@@ -1,0 +1,7 @@
+scan:
+  skip-dirs:
+    - .git
+    - .venv
+
+  file-patterns:
+    - 'pip:requirements-dev\.txt$'
