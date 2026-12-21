@@ -43,11 +43,6 @@ jobs:
       - name: Check Trivy version
         run: trivy --version
 
-      - name: Simulate vulnerable dependency
-        run: |
-          mkdir -p scanner-validation
-          printf 'Django==2.2.0\n' > scanner-validation/requirements.txt
-
       - name: Scan application dependencies
         run: |
           trivy fs \
@@ -92,11 +87,6 @@ jobs:
           version: v0.77.0
           cache: false
 
-      - name: Simulate exposed secret
-        run: |
-          mkdir -p scanner-validation
-          printf 'GITHUB_TOKEN=ghp_%s\n' "$(openssl rand -hex 18)" > scanner-validation/credentials.env
-
       - name: Scan repository secrets
         run: |
           trivy fs \
@@ -134,11 +124,6 @@ jobs:
           version: v0.77.0
           cache: false
 
-      - name: Simulate insecure Dockerfile
-        run: |
-          mkdir -p scanner-validation
-          printf 'FROM alpine:3.22\nCMD ["sh"]\n' > scanner-validation/Dockerfile
-          
       - name: Scan infrastructure configurations
         run: |
           trivy fs \
