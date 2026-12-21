@@ -86,7 +86,7 @@ jobs:
         with:
           version: v0.77.0
           cache: false
-
+            
       - name: Scan repository secrets
         run: |
           trivy fs \
@@ -158,3 +158,29 @@ jobs:
             --severity HIGH,CRITICAL \
             --exit-code 1 \
             "$RUNNER_TEMP/trivy-iac-raw.json"
+
+  validation:
+    name: Security validation
+    needs:
+      - security
+      - secrets
+      - misconfigurations
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+
+    steps:
+      - name: Validate security results
+        env:
+          VULNERABILITIES_RESULT: ${{ needs.security.result }}
+          SECRETS_RESULT: ${{ needs.secrets.result }}
+          IAC_RESULT: ${{ needs.misconfigurations.result }}
+        run: |
+          echo "Vulnerabilities: $VULNERABILITIES_RESULT"
+          echo "Secrets: $SECRETS_RESULT"
+          echo "IaC: $IAC_RESULT"
+
+          test "$VULNERABILITIES_RESULT" = "success"
+          test "$SECRETS_RESULT" = "success"
+          test "$IAC_RESULT" = "success"
