@@ -53,9 +53,13 @@ jobs:
 
       - name: Run tests
         id: pytest
+        env:
+          COVERAGE_FILE: reports/coverage-data.${{ matrix.suite }}
         run: |
           python -m pytest tests/${{ matrix.suite }}/ -v \
-            --junitxml=reports/${{ matrix.suite }}-tests.xml
+            --junitxml=reports/${{ matrix.suite }}-tests.xml \
+            --cov \
+            --cov-report=term-missing
 
       - name: Upload test report
         if: ${{ !cancelled() && (steps.pytest.outcome == 'success' || steps.pytest.outcome == 'failure') }}
@@ -65,3 +69,80 @@ jobs:
           path: reports/${{ matrix.suite }}-tests.xml
           retention-days: 30
           if-no-files-found: error
+
+      - name: Upload coverage data
+        if: ${{ !cancelled() && (steps.pytest.outcome == 'success' || steps.pytest.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-data-${{ matrix.suite }}
+          path: reports/coverage-data.${{ matrix.suite }}
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
+  coverage:
+    name: Coverage consolidation
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    env:
+      COVERAGE_FILE: reports/coverage-global
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.4'
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Download unit coverage data
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-data-unit
+          path: reports/coverage-input/
+
+      - name: Download integration coverage data
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-data-integration
+          path: reports/coverage-input/
+
+      - name: Verify coverage data
+        run: |
+          test -s reports/coverage-input/coverage-data.unit
+          test -s reports/coverage-input/coverage-data.integration
+
+      - name: Combine coverage data
+        run: |
+          python -m coverage combine --keep \
+            reports/coverage-input/coverage-data.unit \
+            reports/coverage-input/coverage-data.integration
+
+      - name: Display coverage summary
+        run: python -m coverage report
+
+      - name: Generate coverage reports
+        run: |
+          python -m coverage xml
+          python -m coverage html
+          test -s reports/coverage.xml
+          test -s reports/coverage-html/index.html
+
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: |
+            reports/coverage.xml
+            reports/coverage-html/
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true

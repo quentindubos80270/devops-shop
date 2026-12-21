@@ -1,10 +1,13 @@
 import secrets
+from unittest.mock import Mock
 
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
+from sqlalchemy import text
 
 from app import create_app
+from app.extensions import db
 
 
 def test_application_configuration(app: Flask) -> None:
@@ -67,3 +70,39 @@ def test_invalid_environment() -> None:
 
     with pytest.raises(ValueError, match="Unknown application environment"):
         create_app("invalid")
+
+def test_development_local_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify local configuration loading in development."""
+
+    local_secret = secrets.token_hex(32)
+
+    loader = Mock(return_value={"SECRET_KEY": local_secret})
+    monkeypatch.setattr("app.dotenv_values", loader)
+
+    app = create_app("development")
+
+    assert app.debug is True
+    assert app.config["SECRET_KEY"] == local_secret
+    loader.assert_called_once()
+
+def test_database_extensions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify database extension initialization and connectivity."""
+
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
+
+    app = create_app("testing")
+
+    assert "sqlalchemy" in app.extensions
+    assert "migrate" in app.extensions
+
+    with app.app_context():
+        try:
+            result = db.session.execute(text("SELECT 1"))
+            assert result.scalar_one() == 1
+        finally:
+            db.session.remove()
+            db.engine.dispose()
