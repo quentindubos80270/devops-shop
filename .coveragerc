@@ -1,0 +1,14 @@
+[run]
+source = app
+branch = True
+relative_files = True
+
+[report]
+show_missing = True
+precision = 2
+
+[xml]
+output = reports/coverage.xml
+
+[html]
+directory = reports/coverage-html
