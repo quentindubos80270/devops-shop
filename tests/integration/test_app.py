@@ -106,3 +106,11 @@ def test_database_extensions(
         finally:
             db.session.remove()
             db.engine.dispose()
+
+def test_health_endpoint(client: FlaskClient) -> None:
+    """Verify that the health endpoint reports application availability."""
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "ok"}
