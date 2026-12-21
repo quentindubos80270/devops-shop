@@ -93,3 +93,8 @@ mysql-data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# ==========================================
+# Generated test reports
+# ==========================================
+/reports/

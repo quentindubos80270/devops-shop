@@ -19,10 +19,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validation:
-    name: Python validation
+  tests:
+    name: Python tests (${{ matrix.suite }})
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - unit
+          - integration
 
     steps:
       - name: Checkout repository
@@ -44,6 +51,17 @@ jobs:
       - name: Check dependencies
         run: python -m pip check
 
-      - name: Run application tests
-        run: python -m pytest -v
-        
+      - name: Run tests
+        id: pytest
+        run: |
+          python -m pytest tests/${{ matrix.suite }}/ -v \
+            --junitxml=reports/${{ matrix.suite }}-tests.xml
+
+      - name: Upload test report
+        if: ${{ !cancelled() && (steps.pytest.outcome == 'success' || steps.pytest.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.suite }}-test-report-${{ github.run_attempt }}
+          path: reports/${{ matrix.suite }}-tests.xml
+          retention-days: 30
+          if-no-files-found: error
