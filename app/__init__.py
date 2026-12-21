@@ -5,7 +5,7 @@ from dotenv import dotenv_values
 from flask import Flask
 
 from .config import CONFIGS
-from .extensions import db, migrate
+from .extensions import csrf,db, migrate
 
 
 def create_app(config_name: str | None = None) -> Flask:
@@ -43,6 +43,9 @@ def create_app(config_name: str | None = None) -> Flask:
     if environment != "testing" and not app.config["SECRET_KEY"]:
         raise RuntimeError("SECRET_KEY must be configured.")
 
+    # Initialize CSRF protection
+    csrf.init_app(app)
+    
     # Configure the database
     app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv(
         "DATABASE_URL",
