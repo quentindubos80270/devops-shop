@@ -24,7 +24,7 @@ defaults:
 
 jobs:
   security:
-    name: Trivy security scan
+    name: Trivy vulnerability scan
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -49,4 +49,112 @@ jobs:
             --config trivy.yaml \
             --scanners vuln \
             --exit-code 0 \
+            --format json \
+            --output "$RUNNER_TEMP/trivy-vulnerabilities.json" \
             .
+
+      - name: Upload vulnerability report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-vulnerabilities-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/trivy-vulnerabilities.json
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Enforce vulnerability policy
+        run: |
+          trivy convert \
+            --format table \
+            --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            "$RUNNER_TEMP/trivy-vulnerabilities.json"
+
+  secrets:
+    name: Trivy secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: false
+
+      - name: Scan repository secrets
+        run: |
+          trivy fs \
+            --config trivy.yaml \
+            --scanners secret \
+            --exit-code 1 \
+            --format template \
+            --template "@.github/security/trivy-secret.tpl" \
+            --output "$RUNNER_TEMP/trivy-secrets.txt" \
+            . > "$RUNNER_TEMP/trivy-secret-scan.log" 2>&1
+
+      - name: Upload secret scanning report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-secrets-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/trivy-secrets.txt
+          retention-days: 30
+          if-no-files-found: error
+
+  misconfigurations:
+    name: Trivy IaC scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: false
+
+      - name: Scan infrastructure configurations
+        run: |
+          trivy fs \
+            --config trivy.yaml \
+            --scanners misconfig \
+            --exit-code 0 \
+            --format json \
+            --output "$RUNNER_TEMP/trivy-iac-raw.json" \
+            . > "$RUNNER_TEMP/trivy-iac-scan.log" 2>&1
+
+      - name: Generate infrastructure report
+        run: |
+          trivy convert \
+            --format template \
+            --template "@.github/security/trivy-misconfig.tpl" \
+            --output "$RUNNER_TEMP/trivy-iac.txt" \
+            "$RUNNER_TEMP/trivy-iac-raw.json"
+
+      - name: Upload infrastructure report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-iac-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/trivy-iac.txt
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Enforce infrastructure policy
+        run: |
+          trivy convert \
+            --format template \
+            --template "@.github/security/trivy-misconfig.tpl" \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            "$RUNNER_TEMP/trivy-iac-raw.json"
