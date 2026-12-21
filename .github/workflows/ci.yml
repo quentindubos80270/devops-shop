@@ -195,3 +195,29 @@ jobs:
             -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=300
+        
+  validation:
+    name: CI validation
+    needs:
+      - tests
+      - coverage
+      - sonarqube
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+
+    steps:
+      - name: Validate CI results
+        env:
+          TESTS_RESULT: ${{ needs.tests.result }}
+          COVERAGE_RESULT: ${{ needs.coverage.result }}
+          SONARQUBE_RESULT: ${{ needs.sonarqube.result }}
+        run: |
+          echo "Python tests: $TESTS_RESULT"
+          echo "Coverage: $COVERAGE_RESULT"
+          echo "SonarQube: $SONARQUBE_RESULT"
+
+          test "$TESTS_RESULT" = "success"
+          test "$COVERAGE_RESULT" = "success"
+          test "$SONARQUBE_RESULT" = "success"
