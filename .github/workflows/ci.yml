@@ -46,7 +46,11 @@ jobs:
         run: python --version
 
       - name: Install dependencies
-        run: python -m pip install -r requirements-dev.txt
+        run: |
+          python -m pip install \
+            --only-binary :all: \
+            --require-hashes \
+            -r requirements-dev.txt
 
       - name: Check dependencies
         run: python -m pip check
@@ -101,7 +105,11 @@ jobs:
           python-version: '3.14.4'
 
       - name: Install dependencies
-        run: python -m pip install -r requirements-dev.txt
+        run: |
+          python -m pip install \
+            --only-binary :all: \
+            --require-hashes \
+            -r requirements-dev.txt
 
       - name: Download unit coverage data
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
