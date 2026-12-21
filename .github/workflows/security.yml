@@ -86,12 +86,7 @@ jobs:
         with:
           version: v0.77.0
           cache: false
-
-      - name: Simulate exposed secret
-        run: |
-          mkdir -p scanner-validation
-          printf 'GITHUB_TOKEN=ghp_%s\n' "$(openssl rand -hex 18)" > scanner-validation/credentials.env
-                    
+            
       - name: Scan repository secrets
         run: |
           trivy fs \
