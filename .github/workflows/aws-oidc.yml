@@ -1,0 +1,47 @@
+name: AWS OIDC Validation
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  oidc-validation:
+    name: Validate AWS OIDC authentication
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/devops-shop-shared-role-oidc-validation
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: GitHubActions-${{ github.run_id }}
+          role-duration-seconds: 900
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          mask-aws-account-id: true
+          disable-retry: true
+
+      - name: Verify AWS identity
+        run: aws sts get-caller-identity
+
+      - name: Verify unauthorized IAM access is denied
+        shell: bash
+        run: |
+          if result=$(aws iam list-roles --max-items 1 2>&1); then
+            echo "ERROR: Unauthorized IAM access was permitted."
+            exit 1
+          fi
+
+          if echo "$result" | grep -qi "AccessDenied"; then
+            echo "$result"
+            echo "SUCCESS: Unauthorized IAM access was denied."
+          else
+            echo "$result"
+            echo "ERROR: Unexpected AWS error."
+            exit 1
+          fi
