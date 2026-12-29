@@ -61,13 +61,13 @@ module "ec2" {
   instances = {
     server = {
       subnet_id     = module.network.subnet_ids["public-app-a"]
-      instance_type = "t3.medium"
+      instance_type = "t3.small"
       volume_size   = 30
     }
 
     worker = {
       subnet_id     = module.network.subnet_ids["public-app-b"]
-      instance_type = "t3.medium"
+      instance_type = "t3.small"
       volume_size   = 30
     }
   }
