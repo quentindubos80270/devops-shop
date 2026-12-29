@@ -1,0 +1,5 @@
+---
+collections:
+  - name: https://github.com/ansible-collections/amazon.aws.git
+    type: git
+    version: 64ed0567575def3542f896054cf8490bc08520c0
