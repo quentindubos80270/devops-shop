@@ -1,0 +1,27 @@
+---
+plugin: amazon.aws.aws_ec2
+
+profile: devops-shop
+
+regions:
+  - eu-west-3
+
+filters:
+  instance-state-name: running
+  tag:Project: devops-shop
+  tag:Environment: shared
+  tag:ManagedBy: terraform
+  tag:Component: k3s
+
+hostnames:
+  - tag:Name
+
+compose:
+  ansible_aws_ssm_instance_id: instance_id
+
+groups:
+  k3s_server: ec2_tags.Name == 'devops-shop-shared-ec2-k3s-server'
+  k3s_worker: ec2_tags.Name == 'devops-shop-shared-ec2-k3s-worker'
+
+strict: true
+use_deprecated_tags: false
