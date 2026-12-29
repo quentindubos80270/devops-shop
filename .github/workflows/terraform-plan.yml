@@ -3,6 +3,14 @@ name: Terraform Plan
 on:
   workflow_dispatch:
 
+  push:
+    branches:
+      - main
+    paths:
+      - 'infrastructure/environments/shared/**'
+      - 'infrastructure/modules/**'
+      - '.github/workflows/terraform-plan.yml'
+
 permissions:
   contents: read
 
@@ -11,8 +19,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  backend-validation:
-    name: Validate Terraform backend access
+  plan:
+    name: Plan shared infrastructure
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -42,8 +50,8 @@ jobs:
           terraform_version: "1.17.3"
           terraform_wrapper: false
 
-      - name: Check Terraform version
-        run: terraform version
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive ../..
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -54,22 +62,23 @@ jobs:
           role-duration-seconds: 900
           allowed-account-ids: "623609442007"
 
-      - name: Verify AWS identity
-        run: aws sts get-caller-identity --query Arn --output text
-
-      - name: Check Terraform formatting
-        run: terraform fmt -check
-
       - name: Initialize Terraform backend
-        run: terraform init -input=false
+        run: terraform init -input=false -lockfile=readonly
 
       - name: Validate Terraform configuration
         run: terraform validate
 
-      - name: Verify empty backend state
+      - name: Generate Terraform plan
         run: |
-          terraform state pull |
-            jq -e '(.resources | length) == 0 and (.outputs | length) == 0'
+          plan_file="$RUNNER_TEMP/shared.tfplan"
 
-      - name: Validate Terraform plan
-        run: terraform plan -input=false -lock-timeout=60s -detailed-exitcode
+          trap 'rm -f -- "$plan_file"' EXIT
+
+          terraform plan \
+            -input=false \
+            -lock-timeout=60s \
+            -no-color \
+            -out="$plan_file"
+
+      - name: Display planned commit
+        run: echo "Planned commit $GITHUB_SHA"
