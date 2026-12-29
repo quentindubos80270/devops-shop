@@ -42,3 +42,35 @@ module "network" {
     }
   }
 }
+
+module "security" {
+  source = "../../modules/security"
+
+  name_prefix      = "devops-shop-shared"
+  vpc_id           = module.network.vpc_id
+  application_port = 80
+}
+
+module "ec2" {
+  source = "../../modules/ec2"
+
+  name_prefix           = "devops-shop-shared"
+  instance_profile_name = "devops-shop-shared-role-ec2-k3s"
+  security_group_id     = module.security.security_group_ids["k3s"]
+
+  instances = {
+    server = {
+      subnet_id     = module.network.subnet_ids["public-app-a"]
+      instance_type = "t3.medium"
+      volume_size   = 30
+    }
+
+    worker = {
+      subnet_id     = module.network.subnet_ids["public-app-b"]
+      instance_type = "t3.medium"
+      volume_size   = 30
+    }
+  }
+
+  depends_on = [module.security]
+}
