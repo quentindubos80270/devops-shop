@@ -1,0 +1,112 @@
+---
+- name: Verify supported operating system
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == "Ubuntu"
+      - ansible_facts['distribution_release'] == "noble"
+    fail_msg: "This role requires Ubuntu 24.04 LTS."
+
+- name: Configure Ubuntu archive repository over HTTPS
+  ansible.builtin.replace:
+    path: /etc/apt/sources.list.d/ubuntu.sources
+    regexp: '^URIs:[ \t]+https?://(?:[a-z0-9.-]+\.)?archive\.ubuntu\.com/ubuntu/?[ \t]*$'
+    replace: 'URIs: https://archive.ubuntu.com/ubuntu/'
+  register: common_apt_archive
+
+- name: Configure Ubuntu security repository over HTTPS
+  ansible.builtin.replace:
+    path: /etc/apt/sources.list.d/ubuntu.sources
+    regexp: '^URIs:[ \t]+https?://security\.ubuntu\.com/ubuntu/?[ \t]*$'
+    replace: 'URIs: https://security.ubuntu.com/ubuntu/'
+  register: common_apt_security
+
+- name: Update APT package cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: >-
+      {{ 0 if common_apt_archive.changed or
+      common_apt_security.changed else common_apt_cache_valid_time }}
+    lock_timeout: 180
+
+- name: Apply available system package upgrades
+  ansible.builtin.apt:
+    upgrade: safe
+    force_apt_get: true
+    lock_timeout: 180
+
+- name: Install common system packages
+  ansible.builtin.apt:
+    name: "{{ common_packages }}"
+    state: present
+    lock_timeout: 180
+
+- name: Configure Amazon Time Sync Service
+  ansible.builtin.copy:
+    dest: /etc/chrony/sources.d/devops-shop.sources
+    content: |
+      server {{ common_ntp_server }} prefer iburst minpoll 4 maxpoll 4
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart chrony
+
+- name: Ensure chrony is enabled and running
+  ansible.builtin.systemd_service:
+    name: chrony
+    enabled: true
+    state: started
+
+- name: Create journald configuration directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure persistent system logging
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/99-devops-shop.conf
+    content: |
+      [Journal]
+      Storage=persistent
+      SystemMaxUse={{ common_journal_max_use }}
+      MaxRetentionSec={{ common_journal_retention }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart journald
+
+- name: Configure Linux network hardening
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-devops-shop.conf
+    content: |
+      net.ipv4.ip_forward = 1
+      net.ipv4.conf.all.accept_redirects = 0
+      net.ipv4.conf.default.accept_redirects = 0
+      net.ipv4.conf.all.send_redirects = 0
+      net.ipv4.conf.default.send_redirects = 0
+      net.ipv4.conf.all.accept_source_route = 0
+      net.ipv4.conf.default.accept_source_route = 0
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply kernel parameters
+
+- name: Apply pending configuration handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: Verify time synchronization
+  ansible.builtin.command:
+    cmd: chronyc waitsync 12 0.5 0 5
+  changed_when: false
+
+- name: Check whether a reboot is required
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: common_reboot_required
+
+- name: Report reboot requirement
+  ansible.builtin.debug:
+    msg: "A system reboot is required before installing K3s."
+  when: common_reboot_required.stat.exists

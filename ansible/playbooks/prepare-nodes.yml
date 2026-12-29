@@ -1,0 +1,8 @@
+---
+- name: Prepare DevOps Shop K3s nodes
+  hosts: k3s_server:k3s_worker
+  become: true
+  gather_facts: true
+
+  roles:
+    - common
