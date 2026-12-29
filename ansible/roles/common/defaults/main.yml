@@ -1,0 +1,15 @@
+---
+common_packages:
+  - ca-certificates
+  - curl
+  - chrony
+  - conntrack
+  - iptables
+  - socat
+
+common_apt_cache_valid_time: 3600
+
+common_ntp_server: "169.254.169.123"
+
+common_journal_max_use: "200M"
+common_journal_retention: "7day"
