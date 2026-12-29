@@ -25,6 +25,11 @@ resource "aws_s3_bucket_ownership_controls" "ansible_transfer" {
   }
 }
 
+# DEVOPS-29: SSE-S3 is intentionally used for temporary
+# Ansible transfer files to avoid dedicated KMS key management.
+# Public access is blocked, HTTPS is enforced, and files expire
+# after one day. Versioning is intentionally disabled.
+#trivy:ignore:AVD-AWS-0132
 resource "aws_s3_bucket_server_side_encryption_configuration" "ansible_transfer" {
   bucket = aws_s3_bucket.ansible_transfer.id
 
