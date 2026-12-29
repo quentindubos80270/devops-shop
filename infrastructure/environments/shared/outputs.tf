@@ -17,3 +17,8 @@ output "k3s_instances" {
   description = "Information about the K3s nodes"
   value       = module.ec2.instances
 }
+
+output "ansible_transfer_bucket_name" {
+  description = "S3 bucket used for Ansible file transfers over SSM"
+  value       = aws_s3_bucket.ansible_transfer.id
+}
