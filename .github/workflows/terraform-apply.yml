@@ -2,11 +2,15 @@ name: Terraform Apply
 
 on:
   workflow_dispatch:
-    inputs:
-      reviewed_sha:
-        description: "Commit SHA reviewed in Terraform Plan"
-        required: true
-        type: string
+
+  push:
+    branches:
+      - main
+    paths:
+      - 'infrastructure/environments/shared/**'
+      - 'infrastructure/modules/**'
+      - '.github/workflows/terraform-plan.yml'
+      - '.github/workflows/terraform-apply.yml'
 
 permissions:
   contents: read
@@ -16,9 +20,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    name: Generate Terraform plan
+    if: github.ref == 'refs/heads/main'
+
+    permissions:
+      contents: read
+      id-token: write
+
+    uses: ./.github/workflows/terraform-plan.yml
+    with:
+      publish_plan: true
+
   apply:
     name: Apply shared infrastructure
+    needs: plan
+
     if: github.ref == 'refs/heads/main'
+
     runs-on: ubuntu-24.04
     timeout-minutes: 20
 
@@ -41,19 +60,36 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Verify reviewed commit
+      - name: Verify planned commit
         env:
-          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          PLANNED_SHA: ${{ needs.plan.outputs.planned_sha }}
+          PLAN_NAME: ${{ needs.plan.outputs.artifact_name }}
+          PLAN_DIGEST: ${{ needs.plan.outputs.encrypted_sha256 }}
         run: |
-          test "$GITHUB_SHA" = "$REVIEWED_SHA"
+          test "$GITHUB_SHA" = "$PLANNED_SHA"
+          test "$(git rev-parse HEAD)" = "$PLANNED_SHA"
+          test -n "$PLAN_NAME"
+          [[ "$PLAN_DIGEST" =~ ^[0-9a-f]{64}$ ]]
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "1.17.3"
           terraform_wrapper: false
+
+      - name: Install encryption tool
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
+
+      - name: Download encrypted Terraform plan
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: ${{ needs.plan.outputs.artifact_name }}
+          path: ${{ runner.temp }}/terraform-plan-download
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -70,33 +106,64 @@ jobs:
       - name: Validate Terraform configuration
         run: terraform validate
 
-      - name: Plan and apply infrastructure
+      - name: Verify, decrypt and apply Terraform plan
+        env:
+          EXPECTED_DIGEST: ${{ needs.plan.outputs.encrypted_sha256 }}
+          AGE_IDENTITY: ${{ secrets.TF_PLAN_AGE_IDENTITY }}
         run: |
-          plan_file="$RUNNER_TEMP/shared.tfplan"
+          umask 077
 
-          trap 'rm -f -- "$plan_file"' EXIT
+          tmp_dir="$(mktemp -d "$RUNNER_TEMP/tfapply.XXXXXX")"
+          trap 'rm -rf -- "$tmp_dir"' EXIT
 
-          terraform plan \
-            -input=false \
-            -lock-timeout=60s \
-            -no-color \
-            -out="$plan_file"
+          encrypted_file="$RUNNER_TEMP/terraform-plan-download/shared.tfplan.age"
+          identity_file="$tmp_dir/identity.agekey"
+          plan_file="$tmp_dir/shared.tfplan"
+          apply_log="$tmp_dir/apply.log"
+
+          current_main="$(git ls-remote --exit-code origin refs/heads/main | cut -f 1)"
+
+          if [[ "$current_main" != "$GITHUB_SHA" ]]; then
+            echo "::error::Main has changed. Generate a new plan."
+            exit 1
+          fi
+
+          actual_digest="$(sha256sum "$encrypted_file" | cut -d ' ' -f 1)"
+          test "$actual_digest" = "$EXPECTED_DIGEST"
+
+          test -n "$AGE_IDENTITY"
+          printf '%s\n' "$AGE_IDENTITY" > "$identity_file"
+          unset AGE_IDENTITY
+
+          age \
+            --decrypt \
+            --identity "$identity_file" \
+            --output "$plan_file" \
+            "$encrypted_file"
+
+          rm -f -- "$identity_file"
 
           if ! terraform show -json "$plan_file" |
             jq -e '[
               .resource_changes[]? |
               select(.change.actions | index("delete"))
             ] | length == 0' > /dev/null; then
-            echo "Resource deletion or replacement is not allowed."
+            echo "::error::Resource deletion or replacement is not allowed."
             exit 1
           fi
 
-          terraform apply \
+          if ! terraform apply \
             -input=false \
             -lock-timeout=60s \
             -no-color \
-            "$plan_file"
-      
+            "$plan_file" > "$apply_log" 2>&1; then
+            echo "::error::Terraform apply failed. Investigate before retrying."
+            exit 1
+          fi
+
+          grep -E '^Apply complete! Resources: [0-9]+ added, [0-9]+ changed, [0-9]+ destroyed\.$' \
+            "$apply_log" || echo "Terraform Apply completed successfully."
+
   configure:
     name: Configure shared infrastructure with Ansible
     needs: apply
