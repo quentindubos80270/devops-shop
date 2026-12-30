@@ -3,31 +3,45 @@ name: Terraform Plan
 on:
   workflow_dispatch:
 
-  push:
-    branches:
-      - main
-    paths:
-      - 'infrastructure/environments/shared/**'
-      - 'infrastructure/modules/**'
-      - '.github/workflows/terraform-plan.yml'
+  workflow_call:
+    inputs:
+      publish_plan:
+        description: Publish encrypted Terraform plan
+        required: false
+        default: false
+        type: boolean
+
+    outputs:
+      planned_sha:
+        value: ${{ jobs.plan.outputs.planned_sha }}
+      artifact_name:
+        value: ${{ jobs.plan.outputs.artifact_name }}
+      encrypted_sha256:
+        value: ${{ jobs.plan.outputs.encrypted_sha256 }}
 
 permissions:
   contents: read
-
-concurrency:
-  group: terraform-shared
-  cancel-in-progress: false
 
 jobs:
   plan:
     name: Plan shared infrastructure
     if: github.ref == 'refs/heads/main'
+
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+
+    concurrency:
+      group: ${{ inputs.publish_plan && 'terraform-plan-shared' || 'terraform-shared' }}
+      cancel-in-progress: false
 
     permissions:
       contents: read
       id-token: write
+
+    outputs:
+      planned_sha: ${{ steps.prepare.outputs.planned_sha }}
+      artifact_name: ${{ steps.prepare.outputs.artifact_name }}
+      encrypted_sha256: ${{ steps.prepare.outputs.encrypted_sha256 }}
 
     env:
       TF_IN_AUTOMATION: "true"
@@ -42,6 +56,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up Terraform
@@ -52,6 +67,12 @@ jobs:
 
       - name: Check Terraform formatting
         run: terraform fmt -check -recursive ../..
+
+      - name: Install encryption tool
+        if: inputs.publish_plan
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -68,17 +89,86 @@ jobs:
       - name: Validate Terraform configuration
         run: terraform validate
 
-      - name: Generate Terraform plan
+      - name: Generate and protect Terraform plan
+        id: prepare
+        env:
+          PUBLISH_PLAN: ${{ inputs.publish_plan }}
+          AGE_RECIPIENT: ${{ vars.TF_PLAN_AGE_RECIPIENT }}
         run: |
-          plan_file="$RUNNER_TEMP/shared.tfplan"
+          umask 077
 
-          trap 'rm -f -- "$plan_file"' EXIT
+          tmp_dir="$(mktemp -d "$RUNNER_TEMP/tfplan.XXXXXX")"
+          trap 'rm -rf -- "$tmp_dir"' EXIT
 
-          terraform plan \
+          plan_file="$tmp_dir/shared.tfplan"
+          plan_log="$tmp_dir/plan.log"
+          encrypted_file="$RUNNER_TEMP/shared.tfplan.age"
+
+          if ! terraform plan \
             -input=false \
             -lock-timeout=60s \
             -no-color \
-            -out="$plan_file"
+            -out="$plan_file" > "$plan_log" 2>&1; then
+            echo "::error::Terraform plan failed. Review locally."
+            exit 1
+          fi
 
-      - name: Display planned commit
-        run: echo "Planned commit $GITHUB_SHA"
+          {
+            echo "## Terraform Plan"
+            printf '\nCommit: `%s`\n\n' "$GITHUB_SHA"
+
+            terraform show -json "$plan_file" |
+              jq -r '
+                [
+                  .resource_changes[]? |
+                  select(.change.actions != ["no-op"])
+                ] |
+                if length == 0 then
+                  "No resource changes."
+                else
+                  .[] |
+                  "- " + .address + ": " +
+                  (.change.actions | join(" + "))
+                end
+              '
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Planned commit $GITHUB_SHA"
+          printf 'planned_sha=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+          if [[ "$PUBLISH_PLAN" != "true" ]]; then
+            exit 0
+          fi
+
+          if ! terraform show -json "$plan_file" |
+            jq -e '[
+              .resource_changes[]? |
+              select(.change.actions | index("delete"))
+            ] | length == 0' > /dev/null; then
+            echo "::error::Resource deletion or replacement is not allowed."
+            exit 1
+          fi
+
+          test -n "$AGE_RECIPIENT"
+
+          age \
+            --encrypt \
+            --recipient "$AGE_RECIPIENT" \
+            --output "$encrypted_file" \
+            "$plan_file"
+
+          digest="$(sha256sum "$encrypted_file" | cut -d ' ' -f 1)"
+
+          printf 'encrypted_sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+          printf 'artifact_name=terraform-plan-%s-%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload encrypted Terraform plan
+        if: inputs.publish_plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.prepare.outputs.artifact_name }}
+          path: ${{ runner.temp }}/shared.tfplan.age
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
