@@ -2,6 +2,7 @@ resource "aws_cloudwatch_log_group" "session_manager" {
   name                        = "/devops-shop/shared/ssm/session-manager"
   retention_in_days           = 30
   deletion_protection_enabled = true
+  kms_key_id                  = aws_kms_key.ssm_logs.arn
 
   tags = {
     Name      = "devops-shop-shared-logs-session-manager"
