@@ -121,14 +121,30 @@ jobs:
               jq -r '
                 [
                   .resource_changes[]? |
-                  select(.change.actions != ["no-op"])
+                  select(
+                    .change.actions != ["no-op"] or
+                    .change.importing? != null
+                  )
                 ] |
                 if length == 0 then
                   "No resource changes."
                 else
                   .[] |
                   "- " + .address + ": " +
-                  (.change.actions | join(" + "))
+                  (
+                    if .change.importing? != null then
+                      "import" +
+                      (
+                        if .change.actions == ["no-op"] then
+                          ""
+                        else
+                          " + " + (.change.actions | join(" + "))
+                        end
+                      )
+                    else
+                      (.change.actions | join(" + "))
+                    end
+                  )
                 end
               '
           } >> "$GITHUB_STEP_SUMMARY"
