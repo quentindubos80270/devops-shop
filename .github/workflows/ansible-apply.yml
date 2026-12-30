@@ -1,0 +1,96 @@
+name: Ansible Apply
+
+on:
+  workflow_call:
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  configure:
+    name: Configure shared K3s infrastructure
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    environment: ansible-apply
+
+    concurrency:
+      group: ${{ github.workflow == 'Terraform Apply' && 'ansible-shared' || 'terraform-shared' }}
+      cancel-in-progress: false
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      AWS_REGION: eu-west-3
+      AWS_DEFAULT_REGION: eu-west-3
+      AWS_EC2_METADATA_DISABLED: "true"
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: ansible
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.4"
+
+      - name: Install Ansible dependencies
+        run: |
+          python -m pip install \
+            --only-binary=:all: \
+            -r requirements.txt
+
+      - name: Install Ansible collections
+        run: ansible-galaxy collection install -r requirements.yml
+
+      - name: Verify required tools
+        run: |
+          ansible --version
+          session-manager-plugin --version
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::623609442007:role/devops-shop-shared-role-ansible-apply
+          aws-region: eu-west-3
+          role-session-name: GitHubActions-Ansible-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 3600
+          allowed-account-ids: "623609442007"
+
+      - name: Initialize K3s agent password
+        run: python scripts/init-k3s-agent-password.py
+
+      - name: Validate dynamic inventory
+        run: |
+          ansible-inventory --list | jq -e '
+            ((.k3s_server.hosts // []) | length == 1) and
+            ((.k3s_worker.hosts // []) | length == 1)
+          '
+
+          ansible-inventory --graph
+
+      - name: Wait for managed instances
+        run: |
+          ansible 'k3s_server:k3s_worker' \
+            --become \
+            -m ansible.builtin.wait_for_connection \
+            -a "timeout=300"
+
+      - name: Prepare Ubuntu nodes
+        run: ansible-playbook playbooks/prepare-nodes.yml
+
+      - name: Deploy and validate K3s cluster
+        run: ansible-playbook playbooks/install-k3s.yml
