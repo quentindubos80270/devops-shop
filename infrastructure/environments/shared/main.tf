@@ -74,3 +74,19 @@ module "ec2" {
 
   depends_on = [module.security]
 }
+
+module "rds" {
+  source = "../../modules/rds"
+
+  name_prefix = "devops-shop-shared"
+
+  subnet_ids = [
+    module.network.subnet_ids["private-rds-a"],
+    module.network.subnet_ids["private-rds-b"]
+  ]
+
+  security_group_id = module.security.security_group_ids["rds"]
+
+  instance_class    = "db.t4g.micro"
+  allocated_storage = 20
+}
