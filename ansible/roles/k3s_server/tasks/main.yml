@@ -1,0 +1,82 @@
+---
+- name: Retrieve dedicated K3s agent password
+  ansible.builtin.include_role:
+    name: k3s_common
+    tasks_from: token
+  vars:
+    k3s_token_destination: "{{ k3s_config_dir }}/agent-password"
+    k3s_token_prefix: ""
+
+- name: Configure K3s server
+  ansible.builtin.copy:
+    dest: "{{ k3s_config_dir }}/config.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      node-name: "{{ inventory_hostname }}"
+      node-ip: "{{ private_ip_address }}"
+      advertise-address: "{{ private_ip_address }}"
+
+      tls-san:
+        - "{{ private_ip_address }}"
+
+      cluster-cidr: "{{ k3s_cluster_cidr }}"
+      service-cidr: "{{ k3s_service_cidr }}"
+      flannel-backend: vxlan
+
+      secrets-encryption: true
+      write-kubeconfig-mode: "0600"
+
+      agent-token-file: "{{ k3s_config_dir }}/agent-password"
+  register: k3s_config_result
+
+- name: Start K3s server
+  ansible.builtin.include_role:
+    name: k3s_common
+    tasks_from: service
+
+- name: Wait for Kubernetes API readiness
+  ansible.builtin.command:
+    argv:
+      - "{{ k3s_binary_path }}"
+      - kubectl
+      - get
+      - "--raw=/readyz"
+  register: k3s_api_ready
+  changed_when: false
+  until: k3s_api_ready.rc == 0
+  retries: 30
+  delay: 10
+
+- name: Extract non-sensitive agent token prefix
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - "-c"
+      - |
+        import re
+        from pathlib import Path
+
+        password = Path(
+            "/etc/rancher/k3s/agent-password"
+        ).read_text().strip()
+
+        token = Path(
+            "/var/lib/rancher/k3s/server/agent-token"
+        ).read_text().strip()
+
+        if not token.endswith(":" + password):
+            raise SystemExit("Unexpected agent token format")
+
+        prefix = token.removesuffix(password)
+
+        if not re.fullmatch(
+            r"K10[0-9a-f]{64}::[a-zA-Z0-9_-]+:",
+            prefix,
+        ):
+            raise SystemExit("Invalid secure token prefix")
+
+        print(prefix)
+  register: k3s_agent_join_prefix
+  changed_when: false

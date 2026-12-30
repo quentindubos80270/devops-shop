@@ -1,0 +1,13 @@
+---
+k3s_version: "v1.35.12+k3s1"
+
+k3s_release_url: "https://github.com/k3s-io/k3s/releases/download/{{ k3s_version }}"
+
+k3s_aws_region: eu-west-3
+k3s_agent_password_parameter: /devops-shop/shared/k3s/agent-password
+
+k3s_config_dir: /etc/rancher/k3s
+k3s_binary_path: /usr/local/bin/k3s
+
+k3s_cluster_cidr: "10.42.0.0/16"
+k3s_service_cidr: "10.43.0.0/16"

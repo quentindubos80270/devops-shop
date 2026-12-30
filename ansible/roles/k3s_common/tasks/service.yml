@@ -1,0 +1,13 @@
+---
+- name: Enable and start K3s service
+  ansible.builtin.systemd_service:
+    name: "{{ k3s_service_name }}"
+    enabled: true
+    daemon_reload: "{{ k3s_systemd_unit.changed }}"
+    state: >-
+      {{ 'restarted' if
+         k3s_binary_download.changed or
+         k3s_systemd_unit.changed or
+         k3s_config_result.changed or
+         k3s_token_result.changed
+         else 'started' }}

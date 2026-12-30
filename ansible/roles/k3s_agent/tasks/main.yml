@@ -1,0 +1,28 @@
+---
+- name: Retrieve secure worker join credential
+  ansible.builtin.include_role:
+    name: k3s_common
+    tasks_from: token
+  vars:
+    k3s_token_destination: "{{ k3s_config_dir }}/agent-token"
+    k3s_token_prefix: >-
+      {{ hostvars[groups['k3s_server'][0]]
+         .k3s_agent_join_prefix.stdout }}
+
+- name: Configure K3s agent
+  ansible.builtin.copy:
+    dest: "{{ k3s_config_dir }}/config.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      server: "https://{{ hostvars[groups['k3s_server'][0]].private_ip_address }}:6443"
+      node-name: "{{ inventory_hostname }}"
+      node-ip: "{{ private_ip_address }}"
+      token-file: "{{ k3s_config_dir }}/agent-token"
+  register: k3s_config_result
+
+- name: Start K3s agent
+  ansible.builtin.include_role:
+    name: k3s_common
+    tasks_from: service

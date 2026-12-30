@@ -1,5 +1,7 @@
 [run]
-source = app
+source =
+    app
+    ansible/scripts
 branch = True
 relative_files = True
 

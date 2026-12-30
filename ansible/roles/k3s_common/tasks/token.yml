@@ -1,0 +1,55 @@
+---
+- name: Retrieve K3s credential directly from Parameter Store
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - "-c"
+      - |
+        import os
+        import re
+        import stat
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        import boto3
+
+        region, parameter, destination, prefix = sys.argv[1:]
+        client = boto3.client("ssm", region_name=region)
+
+        secret = client.get_parameter(
+            Name=parameter,
+            WithDecryption=True,
+        )["Parameter"]["Value"]
+
+        if not re.fullmatch(r"[a-f0-9]{64}", secret):
+            raise SystemExit("Invalid agent password format")
+
+        target = Path(destination)
+        content = prefix + secret + "\n"
+
+        if (
+            target.is_file()
+            and target.read_text() == content
+            and stat.S_IMODE(target.stat().st_mode) == 0o600
+        ):
+            print("unchanged")
+        else:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                dir=target.parent,
+                delete=False,
+            ) as handle:
+                handle.write(content)
+                temporary_path = handle.name
+
+            os.chmod(temporary_path, 0o600)
+            os.replace(temporary_path, target)
+            print("changed")
+      - "{{ k3s_aws_region }}"
+      - "{{ k3s_agent_password_parameter }}"
+      - "{{ k3s_token_destination }}"
+      - "{{ k3s_token_prefix }}"
+  register: k3s_token_result
+  changed_when: k3s_token_result.stdout == "changed"
+  no_log: true
