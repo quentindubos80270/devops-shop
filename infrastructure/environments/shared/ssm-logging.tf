@@ -29,7 +29,7 @@ resource "aws_ssm_document" "session_manager_preferences" {
       s3KeyPrefix                 = ""
       s3EncryptionEnabled         = true
       cloudWatchLogGroupName      = aws_cloudwatch_log_group.session_manager.name
-      cloudWatchEncryptionEnabled = false
+      cloudWatchEncryptionEnabled = true
       cloudWatchStreamingEnabled  = true
       idleSessionTimeout          = "20"
       maxSessionDuration          = "60"
