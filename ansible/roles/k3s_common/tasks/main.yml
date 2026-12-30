@@ -1,0 +1,43 @@
+---
+- name: Verify supported architecture
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['architecture'] == 'x86_64'
+      - ansible_facts['distribution'] == 'Ubuntu'
+      - private_ip_address is defined
+
+- name: Install AWS SDK for Python
+  ansible.builtin.apt:
+    name: python3-boto3
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    lock_timeout: 180
+
+- name: Create K3s configuration directory
+  ansible.builtin.file:
+    path: "{{ k3s_config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Download and verify K3s binary
+  ansible.builtin.get_url:
+    url: "{{ k3s_release_url }}/k3s"
+    checksum: "sha256:{{ k3s_release_url }}/sha256sum-amd64.txt"
+    dest: "{{ k3s_binary_path }}"
+    owner: root
+    group: root
+    mode: "0700"
+    timeout: 120
+  register: k3s_binary_download
+
+- name: Install K3s systemd unit
+  ansible.builtin.template:
+    src: k3s.service.j2
+    dest: "/etc/systemd/system/{{ k3s_service_name }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  register: k3s_systemd_unit
